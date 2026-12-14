@@ -1,4 +1,3 @@
-
 import cv2
 import mediapipe as mp
 import argparse
@@ -19,7 +18,6 @@ from src.movement_tracker import MovementTracker
 MODEL_PATH = "models/pose_landmarker_lite.task"
 WINDOW_NAME = "Human Pose Estimation"
 
-# MediaPipe Pose skeleton connections
 CONNECTIONS = [
     (0, 1), (1, 2), (2, 3), (3, 7),
     (0, 4), (4, 5), (5, 6), (6, 8),
@@ -53,39 +51,40 @@ KEY_JOINTS = {
 
 
 # =========================================
-# DRAW SKELETON
+# DRAW SKELETON (FIXED)
 # =========================================
 
 def draw_pose(frame, landmarks):
     height, width = frame.shape[:2]
 
+    # Draw bones
     for start, end in CONNECTIONS:
+        if start >= len(landmarks) or end >= len(landmarks):
+            continue
+
         p1 = landmarks[start]
         p2 = landmarks[end]
 
-        visibility1 = getattr(p1, "visibility", 1.0)
-        visibility2 = getattr(p2, "visibility", 1.0)
+        x1, y1 = int(p1.x * width), int(p1.y * height)
+        x2, y2 = int(p2.x * width), int(p2.y * height)
 
-        if visibility1 > 0.5 and visibility2 > 0.5:
-            x1, y1 = int(p1.x * width), int(p1.y * height)
-            x2, y2 = int(p2.x * width), int(p2.y * height)
+        # Skip invalid/off-screen points
+        if x1 <= 0 and y1 <= 0:
+            continue
+        if x2 <= 0 and y2 <= 0:
+            continue
 
-            cv2.line(
-                frame, (x1, y1), (x2, y2),
-                (255, 255, 0), 2
-            )
+        cv2.line(frame, (x1, y1), (x2, y2), (255, 255, 0), 2)
 
+    # Draw joints
     for landmark in landmarks:
-        visibility = getattr(landmark, "visibility", 1.0)
+        x = int(landmark.x * width)
+        y = int(landmark.y * height)
 
-        if visibility > 0.5:
-            x = int(landmark.x * width)
-            y = int(landmark.y * height)
+        if x <= 0 and y <= 0:
+            continue
 
-            cv2.circle(
-                frame, (x, y), 5,
-                (0, 0, 255), -1
-            )
+        cv2.circle(frame, (x, y), 5, (0, 0, 255), -1)
 
 
 # =========================================
@@ -146,7 +145,6 @@ def display_information(frame, landmarks, movement_data, angle_data):
         )
         y += 22
 
-    # Display important joint coordinates
     y = height - 190
 
     cv2.putText(
@@ -197,9 +195,12 @@ def process_frame(frame, landmarker, tracker, timestamp_ms=None):
     if results.pose_landmarks:
         image_landmarks = results.pose_landmarks[0]
 
+        # Debug print (optional, hata sakti hain)
+        # print("Landmarks:", len(image_landmarks))
+        # print("First:", image_landmarks[0])
+
         draw_pose(frame, image_landmarks)
 
-        # Calculate joint angles using world landmarks
         if results.pose_world_landmarks:
             world_landmarks = results.pose_world_landmarks[0]
             angles = calculate_body_angles(world_landmarks)
@@ -328,12 +329,10 @@ def main():
                     print("Video ended or frame could not be read.")
                     break
 
-                # VIDEO timestamps must increase monotonically
                 timestamp_ms = int(
                     (time.perf_counter() - start_time) * 1000
                 )
 
-                # Ensure timestamp increases even for fast frames
                 timestamp_ms = max(
                     timestamp_ms, frame_number
                 )
